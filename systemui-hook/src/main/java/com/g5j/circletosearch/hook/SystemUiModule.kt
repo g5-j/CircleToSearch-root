@@ -333,9 +333,14 @@ class SystemUiModule : IXposedHookLoadPackage {
                 }
             }
 
-            if (foundIme) visible else {
-                XposedBridge.log("$TAG InsetsState scanned $count source(s); no IME type found (imeType=$imeType)")
-                null
+            if (foundIme) {
+                visible
+            } else {
+                // In a populated InsetsState, absence of an IME source means the IME
+                // has been removed/hidden. Returning null here leaves the keyboard
+                // icon stuck after the user dismisses the keyboard.
+                XposedBridge.log("$TAG InsetsState scanned $count source(s); no IME source; treating keyboard as hidden")
+                false
             }
         } catch (t: Throwable) {
             XposedBridge.log("$TAG reading IME InsetsState failed: $t")
