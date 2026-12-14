@@ -1,0 +1,45 @@
+name: Publish tested APK to branch
+
+on:
+  push:
+    branches:
+      - feature/hyperos-systemui-navigation-button
+    paths:
+      - README.md
+      - .github/workflows/publish-tested-apk.yml
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-tested-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout working branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/hyperos-systemui-navigation-button
+
+      - name: Download successful tested build
+        uses: actions/download-artifact@v4
+        with:
+          name: CircleToSearch-LSPosed-Debug
+          path: staging
+          repository: ${{ github.repository }}
+          run-id: 49338632945
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit APK to working branch
+        run: |
+          mkdir -p releases
+          cp staging/systemui-hook-debug.apk releases/CircleToSearch-debug.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/CircleToSearch-debug.apk
+          if git diff --cached --quiet; then
+            echo "APK is already up to date."
+            exit 0
+          fi
+          git commit -m "Add tested HyperOS 2 APK [skip ci]"
+          git push origin HEAD:feature/hyperos-systemui-navigation-button
