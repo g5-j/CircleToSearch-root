@@ -150,7 +150,7 @@ class SystemUiModule : IXposedHookLoadPackage {
         var current: android.view.ViewParent? = target.parent
         while (current is View) {
             if (current is android.widget.FrameLayout) return current
-            current = current.parent
+            current = (current as View).getParent()
         }
         return null
     }
