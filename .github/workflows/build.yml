@@ -5,14 +5,14 @@ on:
   push:
     branches:
       - feature/hyperos-systemui-navigation-button
-    tags:
-      - "v*"
+  create:
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: github.event_name != 'create' || (github.event.ref_type == 'tag' && startsWith(github.event.ref, 'v'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
