@@ -14,7 +14,7 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
+import android.inputmethodservice.InputMethodService
 import android.view.inputmethod.InputMethodManager
 import android.view.WindowManager
 import android.widget.ImageButton
@@ -41,7 +41,7 @@ class SystemUiModule : IXposedHookLoadPackage {
         if (lpparam.packageName != "com.android.systemui") return
 
         XposedBridge.log("$TAG loaded process=${lpparam.processName}")
-        hookImeInsets()
+        hookImeVisibilitySignals(lpparam.classLoader)
 
         try {
             val rootClass = XposedHelpers.findClass("android.view.ViewRootImpl", lpparam.classLoader)
@@ -141,10 +141,6 @@ class SystemUiModule : IXposedHookLoadPackage {
                 host.addView(button, layoutParams)
                 installedButtons[host] = button
                 synchronized(imeButtons) { imeButtons[root] = button }
-                updateImeState(root, button, root.rootWindowInsets)
-                root.viewTreeObserver.addOnGlobalLayoutListener {
-                    updateImeState(root, button, root.rootWindowInsets)
-                }
 
                 val reposition = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     positionButton(button, anchor, host, context)
@@ -165,56 +161,58 @@ class SystemUiModule : IXposedHookLoadPackage {
         }
     }
 
-    private fun hookImeInsets() {
-        try {
-            XposedHelpers.findAndHookMethod(
-                View::class.java,
-                "dispatchApplyWindowInsets",
-                WindowInsets::class.java,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val view = param.thisObject as? View ?: return
-                        val button = synchronized(imeButtons) { imeButtons[view] } ?: return
-                        val insets = param.args.firstOrNull() as? WindowInsets
-                        updateImeState(view, button, insets)
-                    }
+    private fun hookImeVisibilitySignals(classLoader: ClassLoader) {
+        val candidates = listOf(
+            "com.android.systemui.statusbar.phone.NavigationBarFragment",
+            "com.android.systemui.statusbar.phone.PhoneStatusBar",
+            "com.android.systemui.statusbar.phone.StatusBar"
+        )
+        var hooked = 0
+        candidates.forEach { className ->
+            try {
+                val clazz = XposedHelpers.findClassIfExists(className, classLoader) ?: return@forEach
+                val methods = clazz.declaredMethods.filter { method ->
+                    method.name == "setImeWindowStatus" && method.parameterTypes.size >= 2 &&
+                        method.parameterTypes[1] == Int::class.javaPrimitiveType
                 }
-            )
-            XposedBridge.log("$TAG hooked View.dispatchApplyWindowInsets for keyboard state")
-        } catch (t: Throwable) {
-            XposedBridge.log("$TAG IME insets hook failed: $t")
+                methods.forEach { method ->
+                    XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val visibility = param.args.getOrNull(1) as? Int ?: return
+                            val visible = (visibility and InputMethodService.IME_VISIBLE) != 0
+                            updateAllImeButtons(visible, "setImeWindowStatus:" + className)
+                        }
+                    })
+                    hooked++
+                }
+            } catch (t: Throwable) {
+                XposedBridge.log("$TAG IME hook failed for $className: $t")
+            }
         }
+        XposedBridge.log("$TAG hooked $hooked SystemUI IME visibility callback(s)")
     }
 
-    private fun updateImeState(root: View, button: ImageButton, insets: WindowInsets?) {
-        val visible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            insets?.isVisible(WindowInsets.Type.ime()) == true
-        } else {
-            false
-        }
+    private fun updateAllImeButtons(visible: Boolean, source: String) {
+        val buttons = synchronized(imeButtons) { imeButtons.values.toSet() }
+        buttons.forEach { button -> updateImeState(button, visible, source) }
+    }
+
+    private fun updateImeState(button: ImageButton, visible: Boolean, source: String) {
         val changed = synchronized(imeVisibility) {
-            if (imeVisibility[button] == visible) {
-                false
-            } else {
+            if (imeVisibility[button] == visible) false else {
                 imeVisibility[button] = visible
                 true
             }
         }
         if (!changed) return
-
-        button.contentDescription = if (visible) {
-            "Switch keyboard"
-        } else {
-            "Circle to Search"
+        button.post {
+            if (!button.isAttachedToWindow) return@post
+            button.contentDescription = if (visible) "Switch keyboard" else "Circle to Search"
+            if (visible) button.setImageDrawable(KeyboardIconDrawable())
+            else button.setImageResource(android.R.drawable.ic_menu_search)
+            button.invalidate()
+            XposedBridge.log("$TAG keyboard " + (if (visible) "visible" else "hidden") + "; source=$source")
         }
-        if (visible) {
-            button.setImageDrawable(KeyboardIconDrawable())
-            XposedBridge.log("$TAG keyboard visible; switch-keyboard button enabled")
-        } else {
-            button.setImageResource(android.R.drawable.ic_menu_search)
-            XposedBridge.log("$TAG keyboard hidden; Circle to Search restored")
-        }
-        button.invalidate()
     }
 
     private fun isKeyboardVisible(button: ImageButton): Boolean =
@@ -230,7 +228,16 @@ class SystemUiModule : IXposedHookLoadPackage {
             }
             button.post {
                 try {
-                    inputMethodManager.showInputMethodPicker()
+                    try {
+                        val picker = InputMethodManager::class.java.getMethod(
+                            "showInputMethodPickerFromSystem",
+                            Boolean::class.javaPrimitiveType,
+                            Int::class.javaPrimitiveType
+                        )
+                        picker.invoke(inputMethodManager, true, button.display?.displayId ?: 0)
+                    } catch (_: NoSuchMethodException) {
+                        inputMethodManager.showInputMethodPicker()
+                    }
                     XposedBridge.log("$TAG system keyboard picker requested")
                 } catch (t: Throwable) {
                     XposedBridge.log("$TAG keyboard picker failed: $t")
