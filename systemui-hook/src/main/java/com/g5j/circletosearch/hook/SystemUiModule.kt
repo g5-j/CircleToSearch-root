@@ -14,7 +14,9 @@ import java.util.IdentityHashMap
 class SystemUiModule : IXposedHookLoadPackage {
     companion object {
         private const val TAG = "[CTS-SystemUI-Probe]"
-        private const val MAX_NODES = 160
+        private const val MAX_NODES = 180
+        private const val TYPE_NAVIGATION_BAR = 2019
+        private const val TYPE_NAVIGATION_BAR_PANEL = 2024
     }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
@@ -48,8 +50,14 @@ class SystemUiModule : IXposedHookLoadPackage {
                 XposedBridge.hookMethod(method, object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val root = param.args.firstOrNull() as? View ?: return
+                        val windowParams = param.args.getOrNull(1) as? WindowManager.LayoutParams
+                            ?: return
+                        val type = windowParams.type
+                        if (type != TYPE_NAVIGATION_BAR && type != TYPE_NAVIGATION_BAR_PANEL) {
+                            return
+                        }
                         root.post {
-                            dumpTree(root, method)
+                            dumpTree(root, method, type)
                         }
                     }
                 })
@@ -60,11 +68,12 @@ class SystemUiModule : IXposedHookLoadPackage {
         }
     }
 
-    private fun dumpTree(root: View, hookedMethod: Method) {
+    private fun dumpTree(root: View, hookedMethod: Method, windowType: Int) {
         val visited = IdentityHashMap<View, Boolean>()
         var count = 0
-        XposedBridge.log(TAG + " ===== WINDOW ROOT BEGIN method=" +
-            hookedMethod.name + " root=" + root.javaClass.name + " =====")
+        XposedBridge.log(TAG + " ===== NAVIGATION WINDOW BEGIN type=" +
+            windowType + " method=" + hookedMethod.name +
+            " root=" + root.javaClass.name + " =====")
 
         fun visit(view: View, depth: Int) {
             if (count >= MAX_NODES || visited.put(view, true) != null) return
@@ -89,7 +98,6 @@ class SystemUiModule : IXposedHookLoadPackage {
                 append(" size=").append(view.width).append("x").append(view.height)
                 append(" children=").append(childCount)
                 append(" clickable=").append(view.isClickable)
-                append(" contentDescription=").append(view.contentDescription)
             }
             XposedBridge.log(TAG + " " + line)
 
@@ -101,6 +109,6 @@ class SystemUiModule : IXposedHookLoadPackage {
         }
 
         visit(root, 0)
-        XposedBridge.log(TAG + " ===== WINDOW ROOT END nodes=" + count + " =====")
+        XposedBridge.log(TAG + " ===== NAVIGATION WINDOW END nodes=" + count + " =====")
     }
 }
