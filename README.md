@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="app/src/assets/logo.png" alt="Circle to Search logo" width="140"/>
+  <img src="assets/logo.png" alt="Circle to Search logo" width="140"/>
   <h1>Circle to Search — HyperOS SystemUI Module</h1>
   <p><b>A root-enabled LSPosed module that adds a native Circle to Search shortcut to the HyperOS navigation bar.</b></p>
   <p><a href="https://github.com/g5-j/CircleToSearch-root/releases">Releases</a> · <a href="https://github.com/g5-j/CircleToSearch-root/actions">Builds</a> · <a href="https://github.com/muhammadhaseebiqbal-dev/CircleToSearch">Original project</a></p>
@@ -9,9 +9,7 @@
 
 ## Overview
 
-This repository is a modified fork of **CircleToSearch** by **muhammadhaseebiqbal-dev**. The original project provides the Circle to Search invocation logic and Android application foundation. This fork adds an experimental LSPosed implementation for placing a dedicated shortcut directly inside the HyperOS SystemUI navigation bar.
-
-The active navigation-button implementation is the `systemui-hook` module. The original `app` module and its assets remain in the source tree, but its APK is not included in CI build artifacts or GitHub Releases.
+This repository is a modified fork of **CircleToSearch** by **muhammadhaseebiqbal-dev**. This fork focuses on an experimental LSPosed implementation that places a dedicated Circle to Search shortcut directly inside the HyperOS SystemUI navigation bar. The active and only Android application module is `systemui-hook`.
 
 ## Features
 

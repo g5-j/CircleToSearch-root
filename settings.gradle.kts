@@ -22,5 +22,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "CircleToSearch"
-include(":app")
 include(":systemui-hook")
