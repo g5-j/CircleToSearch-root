@@ -1,10 +1,15 @@
-name: Build CircleToSearch and SystemUI Probe
+name: Build CircleToSearch SystemUI Module
 
 on:
   workflow_dispatch:
   push:
     branches:
       - feature/hyperos-systemui-navigation-button
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -23,14 +28,26 @@ jobs:
       - name: Make Gradle executable
         run: chmod +x gradlew
 
-      - name: Build application and LSPosed probe
-        run: ./gradlew --no-daemon :app:assembleDebug :systemui-hook:assembleDebug
+      - name: Build LSPosed module (debug)
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        run: ./gradlew --no-daemon :systemui-hook:assembleDebug
 
-      - name: Upload APKs
+      - name: Upload LSPosed debug APK
+        if: "!startsWith(github.ref, 'refs/tags/')"
         uses: actions/upload-artifact@v4
         with:
-          name: CircleToSearch-HyperOS-Development
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            systemui-hook/build/outputs/apk/debug/*.apk
+          name: CircleToSearch-LSPosed-Debug
+          path: systemui-hook/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Build LSPosed module (release)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: ./gradlew --no-daemon :systemui-hook:assembleRelease
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: systemui-hook/build/outputs/apk/release/*.apk
