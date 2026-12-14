@@ -25,6 +25,7 @@ class SystemUiModule : IXposedHookLoadPackage {
         private const val TYPE_NAVIGATION_BAR = 2019
         private const val BUTTON_TAG = "g5j_circle_to_search_nav_button"
         private const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
+        private val installedButtons = java.util.WeakHashMap<android.widget.FrameLayout, ImageButton>()
     }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
@@ -76,66 +77,110 @@ class SystemUiModule : IXposedHookLoadPackage {
                 return
             }
 
-            for (i in 0 until target.childCount) {
-                if (target.getChildAt(i)?.tag == BUTTON_TAG) return
+            val anchor = (0 until target.childCount)
+                .map { target.getChildAt(it) }
+                .firstOrNull { it is android.widget.Space }
+                ?: target.getChildAt(0)
+
+            if (anchor == null) {
+                XposedBridge.log("$TAG no anchor view found in ends_group")
+                return
             }
 
-            val button = ImageButton(context).apply {
-                tag = BUTTON_TAG
-                contentDescription = "Circle to Search"
-                setImageResource(android.R.drawable.ic_menu_search)
-                setColorFilter(Color.WHITE)
-                background = null
-                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-                isClickable = true
-                isFocusable = true
-                setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
-                setOnClickListener {
-                    performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                    val launched = triggerCircleToSearch()
-                    XposedBridge.log("$TAG Circle to Search requested result=$launched")
-                }
+            val host = findOverlayHost(target)
+            if (host == null) {
+                XposedBridge.log("$TAG FrameLayout overlay host not found")
+                return
             }
 
-            // Keep the original spacer's measured slot, but host the button inside it.
-            // This preserves the navigation group's weighted layout without hiding the button.
-            val spacerIndex = (0 until target.childCount)
-                .firstOrNull { target.getChildAt(it) is android.widget.Space }
-
-            if (spacerIndex != null) {
-                val spacer = target.getChildAt(spacerIndex)
-                val preservedLayoutParams = spacer.layoutParams
-                val slot = android.widget.FrameLayout(context).apply {
-                    layoutParams = preservedLayoutParams
-                    clipChildren = false
-                    clipToPadding = false
-                    addView(
-                        button,
-                        android.widget.FrameLayout.LayoutParams(
-                            dp(context, 48),
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            Gravity.CENTER
-                        )
-                    )
+            synchronized(installedButtons) {
+                val existing = installedButtons[host]
+                if (existing != null) {
+                    positionButton(existing, anchor, host, context)
+                    return
                 }
-                target.removeViewAt(spacerIndex)
-                target.addView(slot, spacerIndex, preservedLayoutParams)
-                XposedBridge.log("$TAG button placed inside spacer slot at index=$spacerIndex")
-            } else {
-                target.addView(
-                    button,
-                    0,
-                    ViewGroup.LayoutParams(dp(context, 48), ViewGroup.LayoutParams.MATCH_PARENT)
+
+                val button = ImageButton(context).apply {
+                    tag = BUTTON_TAG
+                    contentDescription = "Circle to Search"
+                    setImageResource(android.R.drawable.ic_menu_search)
+                    setColorFilter(Color.WHITE)
+                    background = null
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                    isClickable = true
+                    isFocusable = true
+                    elevation = dp(context, 8).toFloat()
+                    setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
+                    setOnClickListener {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        val launched = triggerCircleToSearch()
+                        XposedBridge.log("$TAG Circle to Search requested result=$launched")
+                    }
+                }
+
+                val buttonSize = dp(context, 48)
+                val layoutParams = android.widget.FrameLayout.LayoutParams(
+                    buttonSize,
+                    buttonSize,
+                    Gravity.TOP or Gravity.LEFT
                 )
-                XposedBridge.log("$TAG spacer not found; used fallback insertion")
-            }
+                host.addView(button, layoutParams)
+                installedButtons[host] = button
 
-            target.requestLayout()
-            target.invalidate()
-            XposedBridge.log("$TAG button installed into ${target.javaClass.name} children=${target.childCount} method=${method.name}")
+                val reposition = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    positionButton(button, anchor, host, context)
+                }
+                anchor.addOnLayoutChangeListener(reposition)
+                host.addOnLayoutChangeListener(reposition)
+                button.addOnLayoutChangeListener(reposition)
+
+                host.post {
+                    positionButton(button, anchor, host, context)
+                    button.bringToFront()
+                    button.invalidate()
+                }
+
+                XposedBridge.log("$TAG button overlaid on spacer slot; host=${host.javaClass.name}")
+            }
         } catch (t: Throwable) {
             XposedBridge.log("$TAG button insertion failed: $t")
         }
+    }
+
+    private fun findOverlayHost(target: View): android.widget.FrameLayout? {
+        var current: android.view.ViewParent? = target.parent
+        while (current is View) {
+            if (current is android.widget.FrameLayout) return current
+            current = current.parent
+        }
+        return null
+    }
+
+    private fun positionButton(
+        button: ImageButton,
+        anchor: View,
+        host: android.widget.FrameLayout,
+        context: Context
+    ) {
+        if (anchor.width <= 0 || anchor.height <= 0 || host.width <= 0 || host.height <= 0) return
+
+        val anchorLocation = IntArray(2)
+        val hostLocation = IntArray(2)
+        anchor.getLocationOnScreen(anchorLocation)
+        host.getLocationOnScreen(hostLocation)
+
+        val size = dp(context, 48)
+        val left = anchorLocation[0] - hostLocation[0] + (anchor.width - size) / 2
+        val top = anchorLocation[1] - hostLocation[1] + (anchor.height - size) / 2
+        val params = button.layoutParams as? android.widget.FrameLayout.LayoutParams
+            ?: android.widget.FrameLayout.LayoutParams(size, size)
+        params.width = size
+        params.height = size
+        params.gravity = Gravity.TOP or Gravity.LEFT
+        params.leftMargin = left
+        params.topMargin = top
+        button.layoutParams = params
+        button.bringToFront()
     }
 
     private fun findEndsGroup(view: View): ViewGroup? {
