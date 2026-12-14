@@ -280,6 +280,31 @@ class SystemUiModule : IXposedHookLoadPackage {
                     null
                 }
 
+                val sourceId = try { sources?.keyAt(index) } catch (_: Throwable) { null }
+                val rawType = type
+                val rawVisible = sourceVisible
+                val hierarchy = StringBuilder()
+                var diagnosticClass: Class<*>? = source.javaClass
+                while (diagnosticClass != null && diagnosticClass != Any::class.java) {
+                    val fieldInfo = diagnosticClass.declaredFields.joinToString(";") { field ->
+                        try {
+                            field.isAccessible = true
+                            val value = field.get(source)
+                            val rendered = when (value) {
+                                is Number, is Boolean, is String -> value.toString()
+                                null -> "null"
+                                else -> value.javaClass.simpleName
+                            }
+                            "${field.name}:${field.type.simpleName}=${rendered}"
+                        } catch (t: Throwable) {
+                            "${field.name}:${field.type.simpleName}=<${t.javaClass.simpleName}>"
+                        }
+                    }
+                    hierarchy.append(diagnosticClass.name).append("{").append(fieldInfo).append("} ")
+                    diagnosticClass = diagnosticClass.superclass
+                }
+                XposedBridge.log("$TAG InsetsSource diagnostic index=$index id=$sourceId class=${source.javaClass.name} getType=$rawType isVisible=$rawVisible text=$source fields=$hierarchy")
+
                 var sourceClass: Class<*>? = source.javaClass
                 while (sourceClass != null && (type == null || sourceVisible == null)) {
                     if (type == null) {
