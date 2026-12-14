@@ -34,14 +34,14 @@ class SystemUiModule : IXposedHookLoadPackage {
         private val installedButtons = java.util.WeakHashMap<android.widget.FrameLayout, ImageButton>()
         private val imeButtons = java.util.WeakHashMap<View, ImageButton>()
         private val imeVisibility = java.util.WeakHashMap<ImageButton, Boolean>()
+        @Volatile private var latestImeVisibility: Boolean? = null
     }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
 
         XposedBridge.log("$TAG loaded process=${lpparam.processName}")
-        hookImeVisibilitySignals(lpparam.classLoader)
-        hookInsetsControllerState(lpparam.classLoader)
+        hookNavigationBarHints(lpparam.classLoader)
 
         try {
             val rootClass = XposedHelpers.findClass("android.view.ViewRootImpl", lpparam.classLoader)
@@ -107,6 +107,7 @@ class SystemUiModule : IXposedHookLoadPackage {
                 val existing = installedButtons[host]
                 if (existing != null) {
                     positionButton(existing, anchor, host, context)
+                    registerImeButton(root, existing)
                     return
                 }
 
@@ -138,9 +139,19 @@ class SystemUiModule : IXposedHookLoadPackage {
                     buttonSize,
                     Gravity.TOP or Gravity.LEFT
                 )
+                button.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(view: View) {
+                        val visible = synchronized(imeVisibility) { imeVisibility[button] }
+                            ?: latestImeVisibility
+                        if (visible != null) renderImeState(button, visible)
+                    }
+
+                    override fun onViewDetachedFromWindow(view: View) = Unit
+                })
+
                 host.addView(button, layoutParams)
                 installedButtons[host] = button
-                synchronized(imeButtons) { imeButtons[root] = button }
+                registerImeButton(root, button)
 
                 val reposition = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     positionButton(button, anchor, host, context)
@@ -159,6 +170,56 @@ class SystemUiModule : IXposedHookLoadPackage {
         } catch (t: Throwable) {
             XposedBridge.log("$TAG button insertion failed: $t")
         }
+    }
+
+
+    private fun hookNavigationBarHints(classLoader: ClassLoader) {
+        try {
+            val clazz = XposedHelpers.findClassIfExists(
+                "com.android.systemui.navigationbar.NavigationBar",
+                classLoader
+            )
+            if (clazz == null) {
+                XposedBridge.log("$TAG NavigationBar class not found")
+                return
+            }
+
+            val methods = clazz.declaredMethods.filter { method ->
+                method.name == "setNavigationIconHints" &&
+                    method.parameterTypes.size == 1 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType
+            }
+
+            if (methods.isEmpty()) {
+                XposedBridge.log("$TAG NavigationBar.setNavigationIconHints(int) not found")
+                return
+            }
+
+            methods.forEach { method ->
+                XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val hints = param.args.firstOrNull() as? Int ?: return
+                        val imeVisible = (hints and 1) != 0
+                        updateAllImeButtons(
+                            imeVisible,
+                            "NavigationBar.setNavigationIconHints hints=$hints"
+                        )
+                    }
+                })
+            }
+
+            XposedBridge.log("$TAG hooked ${methods.size} NavigationBar.setNavigationIconHints(int) callback(s)")
+        } catch (t: Throwable) {
+            XposedBridge.log("$TAG NavigationBar hints hook failed: $t")
+        }
+    }
+
+    private fun registerImeButton(root: View, button: ImageButton) {
+        synchronized(imeButtons) {
+            imeButtons[root] = button
+        }
+        val visible = latestImeVisibility
+        if (visible != null) updateImeState(button, visible, "button-registration")
     }
 
     private fun hookImeVisibilitySignals(classLoader: ClassLoader) {
@@ -349,26 +410,27 @@ class SystemUiModule : IXposedHookLoadPackage {
     }
 
     private fun updateAllImeButtons(visible: Boolean, source: String) {
+        latestImeVisibility = visible
         val buttons = synchronized(imeButtons) { imeButtons.values.toSet() }
         buttons.forEach { button -> updateImeState(button, visible, source) }
     }
 
     private fun updateImeState(button: ImageButton, visible: Boolean, source: String) {
-        val changed = synchronized(imeVisibility) {
-            if (imeVisibility[button] == visible) false else {
-                imeVisibility[button] = visible
-                true
-            }
+        synchronized(imeVisibility) {
+            imeVisibility[button] = visible
         }
-        if (!changed) return
         button.post {
             if (!button.isAttachedToWindow) return@post
-            button.contentDescription = if (visible) "Switch keyboard" else "Circle to Search"
-            if (visible) button.setImageDrawable(KeyboardIconDrawable())
-            else button.setImageResource(android.R.drawable.ic_menu_search)
-            button.invalidate()
+            renderImeState(button, visible)
             XposedBridge.log("$TAG keyboard " + (if (visible) "visible" else "hidden") + "; source=$source")
         }
+    }
+
+    private fun renderImeState(button: ImageButton, visible: Boolean) {
+        button.contentDescription = if (visible) "Switch keyboard" else "Circle to Search"
+        if (visible) button.setImageDrawable(KeyboardIconDrawable())
+        else button.setImageResource(android.R.drawable.ic_menu_search)
+        button.invalidate()
     }
 
     private fun isKeyboardVisible(button: ImageButton): Boolean =
