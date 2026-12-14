@@ -3,12 +3,19 @@ package com.g5j.circletosearch.hook
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
 import android.view.WindowManager
 import android.widget.ImageButton
 import de.robv.android.xposed.IXposedHookLoadPackage
@@ -26,12 +33,15 @@ class SystemUiModule : IXposedHookLoadPackage {
         private const val BUTTON_TAG = "g5j_circle_to_search_nav_button"
         private const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
         private val installedButtons = java.util.WeakHashMap<android.widget.FrameLayout, ImageButton>()
+        private val imeButtons = java.util.WeakHashMap<View, ImageButton>()
+        private val imeVisibility = java.util.WeakHashMap<ImageButton, Boolean>()
     }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
 
         XposedBridge.log("$TAG loaded process=${lpparam.processName}")
+        hookImeInsets()
 
         try {
             val rootClass = XposedHelpers.findClass("android.view.ViewRootImpl", lpparam.classLoader)
@@ -113,8 +123,12 @@ class SystemUiModule : IXposedHookLoadPackage {
                     setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
                     setOnClickListener {
                         performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                        val launched = triggerCircleToSearch()
-                        XposedBridge.log("$TAG Circle to Search requested result=$launched")
+                        if (isKeyboardVisible(this)) {
+                            showKeyboardPicker(context, this)
+                        } else {
+                            val launched = triggerCircleToSearch()
+                            XposedBridge.log("$TAG Circle to Search requested result=$launched")
+                        }
                     }
                 }
 
@@ -126,6 +140,11 @@ class SystemUiModule : IXposedHookLoadPackage {
                 )
                 host.addView(button, layoutParams)
                 installedButtons[host] = button
+                synchronized(imeButtons) { imeButtons[root] = button }
+                updateImeState(root, button, root.rootWindowInsets)
+                root.viewTreeObserver.addOnGlobalLayoutListener {
+                    updateImeState(root, button, root.rootWindowInsets)
+                }
 
                 val reposition = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     positionButton(button, anchor, host, context)
@@ -144,6 +163,127 @@ class SystemUiModule : IXposedHookLoadPackage {
         } catch (t: Throwable) {
             XposedBridge.log("$TAG button insertion failed: $t")
         }
+    }
+
+    private fun hookImeInsets() {
+        try {
+            XposedHelpers.findAndHookMethod(
+                View::class.java,
+                "dispatchApplyWindowInsets",
+                WindowInsets::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val view = param.thisObject as? View ?: return
+                        val button = synchronized(imeButtons) { imeButtons[view] } ?: return
+                        val insets = param.args.firstOrNull() as? WindowInsets
+                        updateImeState(view, button, insets)
+                    }
+                }
+            )
+            XposedBridge.log("$TAG hooked View.dispatchApplyWindowInsets for keyboard state")
+        } catch (t: Throwable) {
+            XposedBridge.log("$TAG IME insets hook failed: $t")
+        }
+    }
+
+    private fun updateImeState(root: View, button: ImageButton, insets: WindowInsets?) {
+        val visible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            insets?.isVisible(WindowInsets.Type.ime()) == true
+        } else {
+            false
+        }
+        val changed = synchronized(imeVisibility) {
+            if (imeVisibility[button] == visible) {
+                false
+            } else {
+                imeVisibility[button] = visible
+                true
+            }
+        }
+        if (!changed) return
+
+        button.contentDescription = if (visible) {
+            "Switch keyboard"
+        } else {
+            "Circle to Search"
+        }
+        if (visible) {
+            button.setImageDrawable(KeyboardIconDrawable())
+            XposedBridge.log("$TAG keyboard visible; switch-keyboard button enabled")
+        } else {
+            button.setImageResource(android.R.drawable.ic_menu_search)
+            XposedBridge.log("$TAG keyboard hidden; Circle to Search restored")
+        }
+        button.invalidate()
+    }
+
+    private fun isKeyboardVisible(button: ImageButton): Boolean =
+        synchronized(imeVisibility) { imeVisibility[button] == true }
+
+    private fun showKeyboardPicker(context: Context, button: ImageButton) {
+        try {
+            val inputMethodManager = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                as? InputMethodManager
+            if (inputMethodManager == null) {
+                XposedBridge.log("$TAG InputMethodManager unavailable")
+                return
+            }
+            button.post {
+                try {
+                    inputMethodManager.showInputMethodPicker()
+                    XposedBridge.log("$TAG system keyboard picker requested")
+                } catch (t: Throwable) {
+                    XposedBridge.log("$TAG keyboard picker failed: $t")
+                }
+            }
+        } catch (t: Throwable) {
+            XposedBridge.log("$TAG keyboard picker setup failed: $t")
+        }
+    }
+
+    private class KeyboardIconDrawable : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun draw(canvas: Canvas) {
+            val bounds = bounds
+            if (bounds.width() <= 0 || bounds.height() <= 0) return
+            val save = canvas.save()
+            canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+            canvas.scale(bounds.width() / 24f, bounds.height() / 24f)
+
+            canvas.drawRoundRect(RectF(2.2f, 4.5f, 21.8f, 19.5f), 2.2f, 2.2f, paint)
+            val keyRows = arrayOf(
+                floatArrayOf(5.0f, 9.0f, 13.0f, 17.0f),
+                floatArrayOf(5.0f, 9.0f, 13.0f, 17.0f)
+            )
+            for (x in keyRows[0]) {
+                canvas.drawLine(x, 8.0f, x + 1.2f, 8.0f, paint)
+            }
+            for (x in keyRows[1]) {
+                canvas.drawLine(x, 12.0f, x + 1.2f, 12.0f, paint)
+            }
+            canvas.drawLine(7.0f, 16.0f, 17.0f, 16.0f, paint)
+            canvas.restoreToCount(save)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            paint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Android graphics API")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     private fun findOverlayHost(target: View): android.widget.FrameLayout? {
