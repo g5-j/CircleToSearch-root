@@ -132,7 +132,6 @@ class SystemUiModule : IXposedHookLoadPackage {
                 }
                 anchor.addOnLayoutChangeListener(reposition)
                 host.addOnLayoutChangeListener(reposition)
-                button.addOnLayoutChangeListener(reposition)
 
                 host.post {
                     positionButton(button, anchor, host, context)
@@ -174,12 +173,17 @@ class SystemUiModule : IXposedHookLoadPackage {
         val top = anchorLocation[1] - hostLocation[1] + (anchor.height - size) / 2
         val params = button.layoutParams as? android.widget.FrameLayout.LayoutParams
             ?: android.widget.FrameLayout.LayoutParams(size, size)
-        params.width = size
-        params.height = size
-        params.gravity = Gravity.TOP or Gravity.LEFT
-        params.leftMargin = left
-        params.topMargin = top
-        button.layoutParams = params
+        val gravity = Gravity.TOP or Gravity.LEFT
+        if (params.width != size || params.height != size ||
+            params.gravity != gravity || params.leftMargin != left || params.topMargin != top
+        ) {
+            params.width = size
+            params.height = size
+            params.gravity = gravity
+            params.leftMargin = left
+            params.topMargin = top
+            button.layoutParams = params
+        }
         button.bringToFront()
     }
 
