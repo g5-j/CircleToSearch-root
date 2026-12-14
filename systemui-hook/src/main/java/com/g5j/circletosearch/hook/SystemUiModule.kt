@@ -97,17 +97,30 @@ class SystemUiModule : IXposedHookLoadPackage {
                 }
             }
 
-            // Reuse the leading spacer's exact layout slot instead of adding a new
-            // navigation child. This keeps Recent/Home/Back in their original positions.
+            // Keep the original spacer's measured slot, but host the button inside it.
+            // This preserves the navigation group's weighted layout without hiding the button.
             val spacerIndex = (0 until target.childCount)
                 .firstOrNull { target.getChildAt(it) is android.widget.Space }
 
             if (spacerIndex != null) {
                 val spacer = target.getChildAt(spacerIndex)
                 val preservedLayoutParams = spacer.layoutParams
+                val slot = android.widget.FrameLayout(context).apply {
+                    layoutParams = preservedLayoutParams
+                    clipChildren = false
+                    clipToPadding = false
+                    addView(
+                        button,
+                        android.widget.FrameLayout.LayoutParams(
+                            dp(context, 48),
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            Gravity.CENTER
+                        )
+                    )
+                }
                 target.removeViewAt(spacerIndex)
-                target.addView(button, spacerIndex, preservedLayoutParams)
-                XposedBridge.log("$TAG button replaced spacer at index=$spacerIndex")
+                target.addView(slot, spacerIndex, preservedLayoutParams)
+                XposedBridge.log("$TAG button placed inside spacer slot at index=$spacerIndex")
             } else {
                 target.addView(
                     button,
