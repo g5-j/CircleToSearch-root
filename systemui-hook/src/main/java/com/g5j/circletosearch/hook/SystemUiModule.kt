@@ -215,7 +215,13 @@ class SystemUiModule : IXposedHookLoadPackage {
                 XposedBridge.hookMethod(method, object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val state = param.args.firstOrNull() ?: return
-                        val visible = readImeVisibilityFromInsetsState(state) ?: return
+                        XposedBridge.log("$TAG InsetsController.onStateChanged fired; state=" + state.javaClass.name)
+                        val visible = readImeVisibilityFromInsetsState(state)
+                        if (visible == null) {
+                            XposedBridge.log("$TAG InsetsController state has no readable IME source")
+                            return
+                        }
+                        XposedBridge.log("$TAG InsetsController IME state=" + visible)
                         updateAllImeButtons(visible, "InsetsController.onStateChanged")
                     }
                 })
