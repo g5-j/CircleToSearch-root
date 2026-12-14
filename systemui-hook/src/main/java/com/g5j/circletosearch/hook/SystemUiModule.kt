@@ -235,21 +235,83 @@ class SystemUiModule : IXposedHookLoadPackage {
     private fun readImeVisibilityFromInsetsState(state: Any): Boolean? {
         return try {
             val imeType = android.view.WindowInsets.Type.ime()
-            val size = XposedHelpers.callMethod(state, "sourceSize") as? Int ?: return null
+            var size = -1
+            try {
+                size = (XposedHelpers.callMethod(state, "sourceSize") as? Number)?.toInt() ?: -1
+            } catch (_: Throwable) {
+            }
+
+            var sources: android.util.SparseArray<*>? = null
+            var stateClass: Class<*>? = state.javaClass
+            while (stateClass != null && sources == null) {
+                try {
+                    val field = stateClass.getDeclaredField("mSources")
+                    field.isAccessible = true
+                    sources = field.get(state) as? android.util.SparseArray<*>
+                } catch (_: Throwable) {
+                }
+                stateClass = stateClass.superclass
+            }
+
+            val count = sources?.size() ?: size
+            if (count <= 0) {
+                XposedBridge.log("$TAG InsetsState diagnostics: sourceSize=$size mSourcesCount=${sources?.size() ?: -1} fields=" +
+                    state.javaClass.declaredFields.joinToString(",") { it.name + ":" + it.type.simpleName })
+                return null
+            }
+
             var foundIme = false
             var visible = false
+            for (index in 0 until count) {
+                val source = if (sources != null) {
+                    sources.valueAt(index)
+                } else {
+                    try { XposedHelpers.callMethod(state, "sourceAt", index) } catch (_: Throwable) { null }
+                } ?: continue
 
-            for (index in 0 until size) {
-                val source = XposedHelpers.callMethod(state, "sourceAt", index) ?: continue
-                val type = XposedHelpers.callMethod(source, "getType") as? Int ?: continue
-                if ((type and imeType) != 0) {
+                var type: Int? = try {
+                    (XposedHelpers.callMethod(source, "getType") as? Number)?.toInt()
+                } catch (_: Throwable) {
+                    null
+                }
+                var sourceVisible: Boolean? = try {
+                    XposedHelpers.callMethod(source, "isVisible") as? Boolean
+                } catch (_: Throwable) {
+                    null
+                }
+
+                var sourceClass: Class<*>? = source.javaClass
+                while (sourceClass != null && (type == null || sourceVisible == null)) {
+                    if (type == null) {
+                        try {
+                            val field = sourceClass.getDeclaredField("mType")
+                            field.isAccessible = true
+                            type = (field.get(source) as? Number)?.toInt()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    if (sourceVisible == null) {
+                        try {
+                            val field = sourceClass.getDeclaredField("mVisible")
+                            field.isAccessible = true
+                            sourceVisible = field.getBoolean(source)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    sourceClass = sourceClass.superclass
+                }
+
+                if (type != null && (type!! and imeType) != 0) {
                     foundIme = true
-                    val sourceVisible = XposedHelpers.callMethod(source, "isVisible") as? Boolean
                     if (sourceVisible == true) visible = true
+                    XposedBridge.log("$TAG InsetsState source: type=$type visible=$sourceVisible")
                 }
             }
 
-            if (foundIme) visible else null
+            if (foundIme) visible else {
+                XposedBridge.log("$TAG InsetsState scanned $count source(s); no IME type found (imeType=$imeType)")
+                null
+            }
         } catch (t: Throwable) {
             XposedBridge.log("$TAG reading IME InsetsState failed: $t")
             null
