@@ -32,6 +32,21 @@ jobs:
         if: "!startsWith(github.ref, 'refs/tags/')"
         run: ./gradlew --no-daemon :systemui-hook:assembleDebug
 
+      - name: Commit debug APK to working branch
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        run: |
+          mkdir -p releases
+          cp systemui-hook/build/outputs/apk/debug/*.apk releases/CircleToSearch-debug.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/CircleToSearch-debug.apk
+          if git diff --cached --quiet; then
+            echo "APK is already up to date."
+            exit 0
+          fi
+          git commit -m "Publish latest debug APK [skip ci]"
+          git push origin HEAD:${GITHUB_REF_NAME}
+
       - name: Upload LSPosed debug APK
         if: "!startsWith(github.ref, 'refs/tags/')"
         uses: actions/upload-artifact@v4
