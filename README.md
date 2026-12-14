@@ -28,11 +28,13 @@ The active navigation-button implementation is the `systemui-hook` module. The o
 - LSPosed.
 - Circle to Search supported and available on the device.
 
-Compatibility is device- and ROM-dependent. The current implementation is developed against HyperOS 2 / Android 15 and should be considered experimental.
+### Tested device
+
+The current build has been tested on **Xiaomi Redmi 13C (gale) running HyperOS 2 / Android 15**. It works on this tested configuration. Compatibility with other Xiaomi models, Android versions, HyperOS builds, or third-party ROMs is **not guaranteed**; SystemUI internals vary between devices and updates. Install at your own risk and keep a way to disable the LSPosed module if your device behaves unexpectedly.
 
 ## Installation
 
-1. Download `systemui-hook-debug.apk` from the latest successful [GitHub Actions build](https://github.com/g5-j/CircleToSearch-root/actions), or install the APK attached to a [GitHub Release](https://github.com/g5-j/CircleToSearch-root/releases).
+1. Download the tested APK from [`releases/CircleToSearch-debug.apk`](./releases/CircleToSearch-debug.apk). You can also get the build from [GitHub Actions](https://github.com/g5-j/CircleToSearch-root/actions).
 2. Install the APK.
 3. Open LSPosed and enable **Circle to Search - SystemUI**.
 4. Set the module scope to **`com.android.systemui` only**.
@@ -55,7 +57,8 @@ Release APK:
 
 ## Automated builds and releases
 
-- Pushes to `feature/hyperos-systemui-navigation-button` build the LSPosed debug APK and upload it as the sole workflow artifact.
+- Pushes to `feature/hyperos-systemui-navigation-button` build the LSPosed debug APK and upload it as a workflow artifact.
+- The tested build from run `49338632945` is also stored in `releases/CircleToSearch-debug.apk` on this branch.
 - Pushing a version tag matching `v*` builds the release variant and publishes a GitHub Release with the APK attached.
 - Example version tag: `v1.0.0`.
 
