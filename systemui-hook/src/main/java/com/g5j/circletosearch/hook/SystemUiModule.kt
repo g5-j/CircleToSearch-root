@@ -41,6 +41,7 @@ class SystemUiModule : IXposedHookLoadPackage {
 
         XposedBridge.log("$TAG loaded process=${lpparam.processName}")
         hookImeVisibilitySignals(lpparam.classLoader)
+        hookInsetsControllerState(lpparam.classLoader)
 
         try {
             val rootClass = XposedHelpers.findClass("android.view.ViewRootImpl", lpparam.classLoader)
@@ -189,6 +190,64 @@ class SystemUiModule : IXposedHookLoadPackage {
             }
         }
         XposedBridge.log("$TAG hooked $hooked SystemUI IME visibility callback(s)")
+    }
+
+    private fun hookInsetsControllerState(classLoader: ClassLoader) {
+        try {
+            val clazz = XposedHelpers.findClassIfExists("android.view.InsetsController", classLoader)
+            if (clazz == null) {
+                XposedBridge.log("$TAG InsetsController class not found")
+                return
+            }
+
+            val methods = clazz.declaredMethods.filter { method ->
+                method.name == "onStateChanged" &&
+                    method.parameterTypes.size == 1 &&
+                    method.parameterTypes[0].name == "android.view.InsetsState"
+            }
+
+            if (methods.isEmpty()) {
+                XposedBridge.log("$TAG InsetsController.onStateChanged(InsetsState) not found")
+                return
+            }
+
+            methods.forEach { method ->
+                XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val state = param.args.firstOrNull() ?: return
+                        val visible = readImeVisibilityFromInsetsState(state) ?: return
+                        updateAllImeButtons(visible, "InsetsController.onStateChanged")
+                    }
+                })
+            }
+            XposedBridge.log("$TAG hooked ${methods.size} InsetsController state callback(s)")
+        } catch (t: Throwable) {
+            XposedBridge.log("$TAG InsetsController hook failed: $t")
+        }
+    }
+
+    private fun readImeVisibilityFromInsetsState(state: Any): Boolean? {
+        return try {
+            val imeType = android.view.WindowInsets.Type.ime()
+            val size = XposedHelpers.callMethod(state, "sourceSize") as? Int ?: return null
+            var foundIme = false
+            var visible = false
+
+            for (index in 0 until size) {
+                val source = XposedHelpers.callMethod(state, "sourceAt", index) ?: continue
+                val type = XposedHelpers.callMethod(source, "getType") as? Int ?: continue
+                if ((type and imeType) != 0) {
+                    foundIme = true
+                    val sourceVisible = XposedHelpers.callMethod(source, "isVisible") as? Boolean
+                    if (sourceVisible == true) visible = true
+                }
+            }
+
+            if (foundIme) visible else null
+        } catch (t: Throwable) {
+            XposedBridge.log("$TAG reading IME InsetsState failed: $t")
+            null
+        }
     }
 
     private fun updateAllImeButtons(visible: Boolean, source: String) {
