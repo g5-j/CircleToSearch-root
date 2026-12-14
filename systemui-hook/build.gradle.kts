@@ -27,4 +27,5 @@ android {
 
 dependencies {
     compileOnly("de.robv.android.xposed:api:82")
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
 }
