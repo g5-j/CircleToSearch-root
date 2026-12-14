@@ -1,30 +1,45 @@
-# SystemUI Probe (first implementation stage)
+# Circle to Search — SystemUI LSPosed Module
 
-This is a read-only LSPosed module. It targets the SystemUI processes and records the runtime view hierarchy only for navigation-bar window types when Android attaches a window through `ViewRootImpl.setView`.
+This module hooks the Android SystemUI navigation-bar view hierarchy and adds a Circle to Search shortcut to the HyperOS navigation bar.
 
-It does **not** add a navigation button yet. The purpose of this stage is to identify the real HyperOS 2 navigation-bar container and its child views on the device before writing a mutating hook.
+## Requirements
 
-The probe logs view class names, resource IDs, dimensions, visibility, clickability, and child counts. It does not read displayed text, notification contents, or change SystemUI views.
+- Root access.
+- LSPosed enabled.
+- Android/ROM with a compatible navigation-bar implementation.
+- Circle to Search available on the device.
+
+The current implementation is developed against HyperOS 2 / Android 15 and is experimental.
+
+## Install and enable
+
+1. Build or install `systemui-hook-debug.apk`.
+2. Enable **Circle to Search - SystemUI** in LSPosed.
+3. Set the module scope to **`com.android.systemui` only**.
+4. Restart SystemUI or reboot.
+5. Tap the new navigation-bar shortcut.
+
+No Accessibility Service is required. The separate legacy application APK is not required for this module.
+
+If SystemUI becomes unstable, disable this module in LSPosed and reboot.
 
 ## Build
 
-```bash
-./gradlew :systemui-hook:assembleDebug
-```
+Debug:
 
-APK:
+    ./gradlew --no-daemon :systemui-hook:assembleDebug
 
-`systemui-hook/build/outputs/apk/debug/systemui-hook-debug.apk`
+Release:
 
-## Install and inspect
+    ./gradlew --no-daemon :systemui-hook:assembleRelease
 
-1. Install the probe APK.
-2. Enable **Circle to Search - SystemUI Probe** in LSPosed.
-3. Keep its scope limited to SystemUI (the module recommends `com.android.systemui` and `com.miui.systemui`).
-4. Restart SystemUI using the normal device UI, or reboot.
-5. Switch navigation mode once so the navigation window is recreated.
-6. Collect log entries containing `[CTS-SystemUI-Probe]`.
+APK outputs:
 
-## Safety
+- `systemui-hook/build/outputs/apk/debug/systemui-hook-debug.apk`
+- `systemui-hook/build/outputs/apk/release/systemui-hook-release.apk`
 
-This probe does not write to SystemUI APKs, overlays, or framework files. If SystemUI becomes unstable, disable the module in LSPosed and reboot.
+## Attribution and license
+
+This repository is a modified fork of [CircleToSearch](https://github.com/muhammadhaseebiqbal-dev/CircleToSearch) by **muhammadhaseebiqbal-dev**. The upstream project is licensed under **GNU GPL v3.0**. Original copyright notices and license terms remain in effect; this fork’s changes are maintained by **g5-j**.
+
+See the repository [LICENSE](../LICENSE).
