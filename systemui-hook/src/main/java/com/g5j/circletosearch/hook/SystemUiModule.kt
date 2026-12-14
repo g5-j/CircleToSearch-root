@@ -14,7 +14,6 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.inputmethodservice.InputMethodService
 import android.view.inputmethod.InputMethodManager
 import android.view.WindowManager
 import android.widget.ImageButton
@@ -179,7 +178,7 @@ class SystemUiModule : IXposedHookLoadPackage {
                     XposedBridge.hookMethod(method, object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             val visibility = param.args.getOrNull(1) as? Int ?: return
-                            val visible = (visibility and InputMethodService.IME_VISIBLE) != 0
+                            val visible = (visibility and 1) != 0
                             updateAllImeButtons(visible, "setImeWindowStatus:" + className)
                         }
                     })
