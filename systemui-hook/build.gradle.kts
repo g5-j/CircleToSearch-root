@@ -15,6 +15,15 @@ android {
         versionName = "0.1.0-probe"
     }
 
+    buildTypes {
+        release {
+            // Use the standard debug key so tag-triggered release APKs are installable
+            // without storing signing secrets in GitHub Actions.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
