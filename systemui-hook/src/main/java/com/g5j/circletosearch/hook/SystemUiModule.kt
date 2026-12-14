@@ -97,11 +97,29 @@ class SystemUiModule : IXposedHookLoadPackage {
                 }
             }
 
-            val layoutParams = ViewGroup.LayoutParams(dp(context, 48), ViewGroup.LayoutParams.MATCH_PARENT)
-            target.addView(button, 0, layoutParams)
+            // Reuse the leading spacer's exact layout slot instead of adding a new
+            // navigation child. This keeps Recent/Home/Back in their original positions.
+            val spacerIndex = (0 until target.childCount)
+                .firstOrNull { target.getChildAt(it) is android.widget.Space }
+
+            if (spacerIndex != null) {
+                val spacer = target.getChildAt(spacerIndex)
+                val preservedLayoutParams = spacer.layoutParams
+                target.removeViewAt(spacerIndex)
+                target.addView(button, spacerIndex, preservedLayoutParams)
+                XposedBridge.log("$TAG button replaced spacer at index=$spacerIndex")
+            } else {
+                target.addView(
+                    button,
+                    0,
+                    ViewGroup.LayoutParams(dp(context, 48), ViewGroup.LayoutParams.MATCH_PARENT)
+                )
+                XposedBridge.log("$TAG spacer not found; used fallback insertion")
+            }
+
             target.requestLayout()
             target.invalidate()
-            XposedBridge.log("$TAG button inserted into ${target.javaClass.name} children=${target.childCount} method=${method.name}")
+            XposedBridge.log("$TAG button installed into ${target.javaClass.name} children=${target.childCount} method=${method.name}")
         } catch (t: Throwable) {
             XposedBridge.log("$TAG button insertion failed: $t")
         }
