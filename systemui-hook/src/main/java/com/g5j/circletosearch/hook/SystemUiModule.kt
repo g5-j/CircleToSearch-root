@@ -114,8 +114,7 @@ class SystemUiModule : IXposedHookLoadPackage {
                 val button = ImageButton(context).apply {
                     tag = BUTTON_TAG
                     contentDescription = "Circle to Search"
-                    setImageResource(android.R.drawable.ic_menu_search)
-                    setColorFilter(Color.WHITE)
+                    setImageDrawable(SearchIconDrawable())
                     background = null
                     scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
                     isClickable = true
@@ -397,9 +396,6 @@ class SystemUiModule : IXposedHookLoadPackage {
             if (foundIme) {
                 visible
             } else {
-                // In a populated InsetsState, absence of an IME source means the IME
-                // has been removed/hidden. Returning null here leaves the keyboard
-                // icon stuck after the user dismisses the keyboard.
                 XposedBridge.log("$TAG InsetsState scanned $count source(s); no IME source; treating keyboard as hidden")
                 false
             }
@@ -428,8 +424,7 @@ class SystemUiModule : IXposedHookLoadPackage {
 
     private fun renderImeState(button: ImageButton, visible: Boolean) {
         button.contentDescription = if (visible) "Switch keyboard" else "Circle to Search"
-        if (visible) button.setImageDrawable(KeyboardIconDrawable())
-        else button.setImageResource(android.R.drawable.ic_menu_search)
+        button.setImageDrawable(if (visible) KeyboardIconDrawable() else SearchIconDrawable())
         button.invalidate()
     }
 
@@ -464,6 +459,41 @@ class SystemUiModule : IXposedHookLoadPackage {
         } catch (t: Throwable) {
             XposedBridge.log("$TAG keyboard picker setup failed: $t")
         }
+    }
+
+    private class SearchIconDrawable : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            alpha = 255
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun draw(canvas: Canvas) {
+            val bounds = bounds
+            if (bounds.width() <= 0 || bounds.height() <= 0) return
+            val save = canvas.save()
+            canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+            canvas.scale(bounds.width() / 24f, bounds.height() / 24f)
+            canvas.drawCircle(10.5f, 10.5f, 6.2f, paint)
+            canvas.drawLine(15.1f, 15.1f, 21.0f, 21.0f, paint)
+            canvas.restoreToCount(save)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            paint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Android graphics API")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     private class KeyboardIconDrawable : Drawable() {
